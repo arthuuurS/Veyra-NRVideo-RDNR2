@@ -1364,7 +1364,7 @@ bool VideoPresenter::readPresentedFrameForTest(gfx::D3D12DeviceContext& ctx,gfx:
 bool VideoPresenter::ensureCoverageProbe(ID3D12Device* device){
     if(probeStats_)return true;
     std::vector<uint8_t> cs;
-    if(!pipeline::loadShaderBytes("HdrCurveCoverage.dxil",cs)||!probePass_.create(device,cs,2,1,1,16)){probeFailed_=true;return false;}
+    if(!pipeline::loadShaderBytes("HdrCurveCoverage.dxil",cs)||!probePass_.create(device,cs,3,1,2,16)){probeFailed_=true;return false;}
     D3D12_RESOURCE_DESC desc{};desc.Dimension=D3D12_RESOURCE_DIMENSION_BUFFER;desc.Width=kProbeStatsBytes;
     desc.Height=1;desc.DepthOrArraySize=desc.MipLevels=1;desc.SampleDesc.Count=1;desc.Layout=D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
     desc.Flags=D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS;
@@ -1394,6 +1394,10 @@ bool VideoPresenter::ensureCoverageProbe(ID3D12Device* device){
         D3D12_UNORDERED_ACCESS_VIEW_DESC hu{};hu.Format=DXGI_FORMAT_R32_UINT;hu.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;hu.Buffer.NumElements=kPeakHistogramBins;
         device->CreateUnorderedAccessView(peakHistogram_.Get(),nullptr,&hu,{probePass_.heap->GetCPUDescriptorHandleForHeapStart().ptr+probePass_.increment*2});
         device->CreateUnorderedAccessView(peakHistogram_.Get(),nullptr,&hu,{probeCpuViews_->GetCPUDescriptorHandleForHeapStart().ptr+probePass_.increment*2});
+    }else{
+        // The shader always declares u1; without the histogram the table still needs a valid (null) view there.
+        D3D12_UNORDERED_ACCESS_VIEW_DESC hu{};hu.Format=DXGI_FORMAT_R32_UINT;hu.ViewDimension=D3D12_UAV_DIMENSION_BUFFER;hu.Buffer.NumElements=kPeakHistogramBins;
+        device->CreateUnorderedAccessView(nullptr,nullptr,&hu,{probePass_.heap->GetCPUDescriptorHandleForHeapStart().ptr+probePass_.increment*2});
     }
     log::info("present-probe",std::format("GPU statistics 64x36; readback={} bytes ({} counters + {} histogram bins), interval>=250ms, pixelReadbacks=0, additionalSubmits=0",
         kProbeStatsBytes+(peakHistogram_?kPeakHistogramBytes:0u),kProbeStatsBytes/sizeof(uint32_t),peakHistogram_?kPeakHistogramBins:0u));
