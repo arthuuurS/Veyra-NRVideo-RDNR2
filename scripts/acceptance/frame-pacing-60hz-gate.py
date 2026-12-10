@@ -759,6 +759,11 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="VEYRA_TEST_PACING_CONTENT mode (default: auto)",
     )
     p.add_argument(
+        "--fg-smooth",
+        action="store_true",
+        help="Run with fgSmooth (补帧丝滑, 3-slot pairs promoted to 3X); implies 60->30 smart compat",
+    )
+    p.add_argument(
         "--virtual-phase-ms",
         type=float,
         default=0.0,
@@ -849,6 +854,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         if args.native_vfg:
             env["VEYRA_TEST_PACING_VFG_PERF_OPT"] = "0"
+        if args.fg_smooth:
+            # 补帧丝滑: the harness forces 60->30 smart compat with it (PresentationPacingTests.cpp).
+            env["VEYRA_TEST_PACING_FG_SMOOTH"] = "1"
         if args.mode == "virtual-60hz":
             env["VEYRA_TEST_VIRTUAL_REFRESH_HZ"] = "60"
             env["VEYRA_TEST_VIRTUAL_REFRESH_PHASE_MS"] = f"{args.virtual_phase_ms:.3f}"
