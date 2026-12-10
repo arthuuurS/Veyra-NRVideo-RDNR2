@@ -1,4 +1,5 @@
 name: Windows build (reproducible)
+# lab (RDNA2 fork): perf/001 also builds and runs the GPU-free unit tests it touches and reports them as annotations.
 
 # Builds veyra_qml_ui.exe and the virtual camera on a clean GitHub-hosted
 # runner. Every dependency is fetched from its upstream source at a pinned
@@ -160,6 +161,28 @@ jobs:
           cmake --build C:\b --parallel --target veyra_qml_ui veyra_virtualcam_components
           $shaders = ninja -C C:\b -t targets all | ForEach-Object { ($_ -split ':')[0] } | Where-Object { $_ -match '^veyra_shader_' } | Sort-Object -Unique
           if ($shaders) { cmake --build C:\b --parallel --target @shaders }
+
+      - name: Lab unit tests without GPU (perf-lab RDNA2)
+        run: |
+          $tests = 'veyra_live_timing_tests', 'veyra_effect_chain_tests', 'veyra_vfg_settings_tests'
+          cmake --build C:\b --parallel 2 --target @tests
+          $PSNativeCommandUseErrorActionPreference = $false
+          $failed = @()
+          foreach ($t in $tests) {
+            $exe = (Get-ChildItem C:\b -Recurse -Filter "$t.exe" | Select-Object -First 1).FullName
+            if (-not $exe) { Write-Host "::error title=lab-tests::$t.exe not built"; $failed += $t; continue }
+            $testArgs = @()
+            if ($t -eq 'veyra_vfg_settings_tests') { $testArgs += (Join-Path $env:RUNNER_TEMP "vfg-settings-$([guid]::NewGuid())") }
+            $out = & $exe @testArgs 2>&1 | Out-String
+            $code = $LASTEXITCODE
+            $out | Write-Host
+            $pass = ([regex]::Matches($out, '(?m)^PASS')).Count
+            $fails = ($out -split "`n" | Where-Object { $_ -match 'FAIL' -and $_ -notmatch '\b0 (failures|FAILURES|failed)' } | Select-Object -First 3) -join ' | '
+            $tail = ($out.Trim() -split "`n" | Select-Object -Last 1).Trim()
+            if ($code -eq 0) { Write-Host "::notice title=lab-tests $t::exit=0 PASS-lines=$pass last='$tail'" }
+            else { Write-Host "::error title=lab-tests $t::exit=$code PASS-lines=$pass last='$tail' fails='$fails'"; $failed += $t }
+          }
+          if ($failed.Count) { throw "Lab unit tests failed: $($failed -join ', ')" }
 
       - name: Stage portable package
         run: |

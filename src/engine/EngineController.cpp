@@ -3727,8 +3727,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                     if(stop_)break;
                     if(!accepted){finishReset(diagnostics::ResetOutcome::Failed);status(L"设置切换排空失败，已停止",true);break;}
                     backendRecoveryWarning.clear();
-                    const bool prevFgSmoothActive=previous.multiplier==2&&previous.frameGenerationBackend==FrameGenerationBackend::Vfg&&previous.fgSmooth&&previous.content==ContentRate::Capture60To30;
-                    const bool reqFgSmoothActive=requested.multiplier==2&&requested.frameGenerationBackend==FrameGenerationBackend::Vfg&&requested.fgSmooth&&requested.content==ContentRate::Capture60To30;
+                    const bool prevFgSmoothActive=previous.multiplier==2&&fgSmoothBackend(previous.frameGenerationBackend)&&previous.fgSmooth&&previous.content==ContentRate::Capture60To30;
+                    const bool reqFgSmoothActive=requested.multiplier==2&&fgSmoothBackend(requested.frameGenerationBackend)&&requested.fgSmooth&&requested.content==ContentRate::Capture60To30;
                     const bool preserveWorkingFg=previous.multiplier>1&&requested.multiplier>1&&
                         (previous.frameGenerationBackend!=requested.frameGenerationBackend||previous.multiplier!=requested.multiplier||previous.vfgQuality!=requested.vfgQuality||previous.vfgAutoRegulate!=requested.vfgAutoRegulate||prevFgSmoothActive!=reqFgSmoothActive||previous.vfgPerfOptimized!=requested.vfgPerfOptimized);
                     const bool labChanged=previous.nrModelLab.effective(previous.selectedNrLabModels())!=
@@ -4987,7 +4987,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                 const bool fgSmoothSession=cardTiming&&halfRate&&
                     options.settings.content==ContentRate::Capture60To30&&
                     options.fg&&options.settings.fgSmooth&&
-                    options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
+                    fgSmoothBackend(options.settings.frameGenerationBackend)&&
                     previewFgMultiplier==2u&&
                     !presentSinkFrameGeneration(options.settings.frameGenerationBackend);
                 const bool smoothPromoted3x=fgSmoothSession&&stretchedPair&&

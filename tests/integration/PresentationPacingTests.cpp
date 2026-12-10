@@ -132,8 +132,12 @@ int wmain(int argc,wchar_t** argv){
         // replay-vfg-low|medium|high: a clip through the live scheduler (with VEYRA_TEST_REPLAY_AS_CARD, paced like a capture card).
         const bool replayVfg=scenario.starts_with(L"replay-vfg-");
         const bool replayRife=scenario==L"replay-rife";
+        // replay-amdvfg: the same live replay through AMD VFG (DirectML + HLSL, AMD GPUs only), so the
+        // pacing gate can run on RDNA cards where native CUDA VFG never runs (perf-lab RDNA2 2026-12-10).
+        const bool replayAmdVfg=scenario==L"replay-amdvfg";
         if(replayVfg){effects.frameGenerationBackend=FrameGenerationBackend::Vfg;effects.vfgQuality=scenario==L"replay-vfg-high"||scenario==L"replay-vfg-toggle"?2:scenario==L"replay-vfg-medium"?1:0;}
         if(replayRife)effects.frameGenerationBackend=FrameGenerationBackend::Rife;
+        if(replayAmdVfg)effects.frameGenerationBackend=FrameGenerationBackend::AmdVfg;
         if(GetEnvironmentVariableW(L"VEYRA_TEST_VFG_NO_AUTO_REGULATE",nullptr,0)>0)effects.vfgAutoRegulate=false;
         const bool replayNr1440=replayVfg&&envText(L"VEYRA_TEST_PACING_NR1440")==L"1";
         if(replayNr1440){effects.nr=true;effects.nrPolicy=veyra::pipeline::NrSizePolicy::P1440;}
@@ -147,7 +151,7 @@ int wmain(int argc,wchar_t** argv){
         effects.pacingRepair=envText(L"VEYRA_TEST_PACING_REPAIR")==L"1";
         if(const auto tier=envText(L"VEYRA_TEST_PACING_VFG_QUALITY");!tier.empty())effects.vfgQuality=unsigned(std::clamp(_wtoi(tier.c_str()),0,2));
         if(const auto perfOpt=envText(L"VEYRA_TEST_PACING_VFG_PERF_OPT");!perfOpt.empty())effects.vfgPerfOptimized=(perfOpt!=L"0");
-        auto options=PlayerOptions::from(effects);options.captureReplayForTest=scenario==L"replay"||replayVfg||replayRife;
+        auto options=PlayerOptions::from(effects);options.captureReplayForTest=scenario==L"replay"||replayVfg||replayRife||replayAmdVfg;
         options.softwareDecode=envText(L"VEYRA_TEST_PACING_SOFTWARE_DECODE")==L"1";
         std::cout<<"content="<<unsigned(effects.content)<<" softwareDecode="<<options.softwareDecode<<" fullscreen="<<pacingFullscreen<<" vfgQuality="<<effects.vfgQuality<<" vfgPerfOpt="<<effects.vfgPerfOptimized<<" autoRegulate="<<effects.vfgAutoRegulate<<" fgSmooth="<<effects.fgSmooth<<" pacingRepair="<<effects.pacingRepair<<std::endl;
         // EngineController reads once per process whether VEYRA_TEST_VIDEO_WORK_MS exists

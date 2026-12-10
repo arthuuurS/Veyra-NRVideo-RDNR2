@@ -220,10 +220,10 @@ int wmain(int argc,wchar_t** argv){
 
         auto amd2x = vfg2x; amd2x.frameGenerationBackend = FrameGenerationBackend::AmdVfg;
         auto amd2xSmooth = amd2x; amd2xSmooth.fgSmooth = true;
-        check(!amd2xSmooth.activeVideoSettings().fgSmooth &&
-              !requiresGraphRebuild(amd2x, amd2xSmooth) &&
-              effectiveFgGraphMultiplier(amd2xSmooth, false, true) == 2u,
-              "AmdVfg 2X keeps fgSmooth normalized inactive");
+        check(amd2xSmooth.activeVideoSettings().fgSmooth &&
+              requiresGraphRebuild(amd2x, amd2xSmooth) &&
+              effectiveFgGraphMultiplier(amd2xSmooth, false, true) == 3u,
+              "AmdVfg 2X fgSmooth with 60to30 compat activates the live 3X graph multiplier and rebuilds on toggle");
     }
     check(bytes(root/L"legacy.txt")==original,"legacy file unchanged");
     std::cout<<"VFG settings "<<checks<<" checks, "<<failures<<" failures\n";return failures?1:0;

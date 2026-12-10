@@ -229,6 +229,13 @@ constexpr ContentRate currentContentRate(ContentRate mode) {
 enum class AudioSyncMode { Automatic, Manual, Off };
 enum class HdrOutputMode { Hdr10, ScRgb };
 enum class MotionSource { Zero, OpticalFlow, Automatic };
+// Backends whose live 2X graph can promote a stretched (3-slot) capture pair to 3X for fgSmooth
+// (补帧丝滑). AMD VFG (DirectML + HLSL) evaluates any per-pair multiplier up to the graph's
+// (VfgAmdDmlBackend::generate subframe/multiplier), like native CUDA VFG; the two stay separate
+// backends (no CUDA path on AMD, no DirectML path on NVIDIA). perf-lab RDNA2 2026-12-10.
+constexpr bool fgSmoothBackend(FrameGenerationBackend backend) {
+    return backend==FrameGenerationBackend::Vfg||backend==FrameGenerationBackend::AmdVfg;
+}
 constexpr bool motionUsesFlow(MotionSource source,FrameGenerationBackend backend=FrameGenerationBackend::Dlss) {
     // VFG, AMD VFG, AMD FRC and RIFE estimate motion themselves from the two pictures.
     return backend!=FrameGenerationBackend::Vfg&&backend!=FrameGenerationBackend::AmdVfg&&backend!=FrameGenerationBackend::AmdFrc&&backend!=FrameGenerationBackend::Rife&&
@@ -793,7 +800,7 @@ struct EnhancementSettings {
             active.vfgAutoRegulate=defaults.vfgAutoRegulate;
             active.vfgPerfOptimized=defaults.vfgPerfOptimized;
         }
-        if(!(multiplier==2&&frameGenerationBackend==FrameGenerationBackend::Vfg&&content==ContentRate::Capture60To30))
+        if(!(multiplier==2&&fgSmoothBackend(frameGenerationBackend)&&content==ContentRate::Capture60To30))
             active.fgSmooth=defaults.fgSmooth;
         if(!(multiplier>2))active.fgAdaptive=defaults.fgAdaptive;
         if(!(multiplier>1))active.pacingRepair=defaults.pacingRepair;
@@ -1019,7 +1026,7 @@ struct EnhancementSettings {
 };
 inline unsigned effectiveFgGraphMultiplier(const EnhancementSettings& s, bool isImage, bool liveStream) noexcept {
     if (s.multiplier <= 1u) return 1u;
-    if (!isImage && liveStream && s.frameGenerationBackend == FrameGenerationBackend::Vfg &&
+    if (!isImage && liveStream && fgSmoothBackend(s.frameGenerationBackend) &&
         s.multiplier == 2u && s.fgSmooth && s.content == ContentRate::Capture60To30) {
         return 3u;
     }

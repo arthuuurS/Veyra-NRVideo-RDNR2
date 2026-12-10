@@ -2589,9 +2589,11 @@ int main() {
 
         auto amdVfg = base; amdVfg.frameGenerationBackend = FrameGenerationBackend::AmdVfg;
         auto amdVfgSmooth = amdVfg; amdVfgSmooth.fgSmooth = true;
-        check(!amdVfgSmooth.activeVideoSettings().fgSmooth && !requiresGraphRebuild(amdVfg, amdVfgSmooth) &&
-              effectiveFgGraphMultiplier(amdVfgSmooth, false, true) == 2u,
-              "fgSmooth: normalized inactive on legacy AmdVfg backend");
+        check(amdVfgSmooth.activeVideoSettings().fgSmooth && requiresGraphRebuild(amdVfg, amdVfgSmooth) &&
+              effectiveFgGraphMultiplier(amdVfgSmooth, false, true) == 3u &&
+              effectiveFgGraphMultiplier(amdVfgSmooth, false, false) == 2u &&
+              effectiveFgGraphMultiplier(amdVfgSmooth, true, true) == 2u,
+              "fgSmooth: AmdVfg 2X + 60to30 compat activates the live 3X graph like VFG (files and stills stay 2X)");
 
         StageRequest req;
         req.width = 1920; req.height = 1080; req.fg = true; req.fgMultiplier = 2;
