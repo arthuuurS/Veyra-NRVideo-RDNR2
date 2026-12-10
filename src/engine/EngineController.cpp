@@ -4763,7 +4763,12 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                     const auto line=testReplayAsCard?testCardStart+int64_t((samplePts100ns-testCardFirstSample)*1.0008):pkt.arrivalHost100ns;
                     const auto until=line+int64_t(std::max(0.0,sum-3)*testArrivalJitterMs*10000);
                     while(host100ns()<until){advanceLive();std::this_thread::yield();}
-                    pkt.arrivalHost100ns=host100ns();
+                    // perf/006 lab (VEYRA_TEST_REPLAY_CALLBACK_STAMP): a real card stamps the
+                    // callback when it fires (CaptureCardSource readArrival), not when the
+                    // engine reads it; when this loop is already late, stamp the simulated
+                    // callback time so a blocked reader does not move the arrival line.
+                    static const bool callbackStamp=GetEnvironmentVariableW(L"VEYRA_TEST_REPLAY_CALLBACK_STAMP",nullptr,0)>0;
+                    pkt.arrivalHost100ns=testReplayAsCard&&callbackStamp?std::min(host100ns(),until):host100ns();
                 }
                 const auto processStart=Clock::now();
                 const auto captureArrival=pkt.arrivalHost100ns?pkt.arrivalHost100ns:host100ns();
