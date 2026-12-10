@@ -783,6 +783,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="VFG quality of the replay scenario (replay-vfg-<quality>; default: high)",
     )
     p.add_argument(
+        "--fg-lock",
+        action="store_true",
+        help="Lab experiment perf/006 (C8 light, needs --fg-smooth): one fixed presentation delay "
+        "and 4-refresh pairs promoted to 4X (VEYRA_TEST_FG_LOCK)",
+    )
+    p.add_argument(
         "--trace",
         action="store_true",
         help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
@@ -876,6 +882,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.fg_smooth:
             # 补帧丝滑: the harness forces 60->30 smart compat with it (PresentationPacingTests.cpp).
             env["VEYRA_TEST_PACING_FG_SMOOTH"] = "1"
+        if args.fg_lock:
+            env["VEYRA_TEST_FG_LOCK"] = "1"
         if args.trace:
             # PrivateFrameTrace.cpp: absolute path that must not exist yet; recording
             # starts at the first frame event and lasts VEYRA_PRIVATE_FRAME_TRACE_MS

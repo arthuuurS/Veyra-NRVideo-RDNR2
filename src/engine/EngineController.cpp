@@ -2222,7 +2222,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
             const auto sliceGuard=CudaSliceGuard::fromEnvironment();
             uint64_t sliceHoldCount=0,slicePrepareSkips=0;
             int64_t nextSliceLog=0;
-            uint64_t fgSmoothPromoted3x=0,fgSmoothFallback2x=0;
+            uint64_t fgSmoothPromoted3x=0,fgSmoothFallback2x=0,fgSmoothPromoted4x=0;
             int64_t nextFgSmoothLog=0;
             auto setDisplayLockActive=[&](bool active){
                 if(displayLockActive!=active){
@@ -2257,6 +2257,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                 int64_t phaseAnchor=0, phaseReserve=0, nominalInterval=0;
                 bool stretchedPair=false;
                 bool smoothPromoted3x=false;
+                unsigned smoothPromotedMult=0; // 3, or 4 with VEYRA_TEST_FG_LOCK (perf/006); 0 when not promoted
                 // B1: FG was skipped for a reason other than its cost (a short pair, or
                 // a dry run while LiveFgRejectionHold holds): no failed probe.
                 bool fgSkipExcused=false;
@@ -4990,10 +4991,17 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                     options.settings.frameGenerationBackend==FrameGenerationBackend::Vfg&&
                     previewFgMultiplier==2u&&
                     !presentSinkFrameGeneration(options.settings.frameGenerationBackend);
-                const bool smoothPromoted3x=fgSmoothSession&&stretchedPair&&
-                    !historyReset&&!gapCandidate&&dedupHoldInterval100ns==0&&!rereadCached&&
-                    liveInterval<=nominalPhaseInterval*7/4;
-                const unsigned pairFgMultiplier=smoothPromoted3x?3u:previewFgMultiplier;
+                // perf/006 C8 light (VEYRA_TEST_FG_LOCK): pairs stretched to 4 refreshes are
+                // promoted to 4X as well; smoothPromoted3x keeps meaning "promoted pair" and
+                // smoothPromotedMult carries its multiplier.
+                static const bool fgLock=fgLockRequested();
+                const bool smoothPromotable=fgSmoothSession&&stretchedPair&&
+                    !historyReset&&!gapCandidate&&dedupHoldInterval100ns==0&&!rereadCached;
+                const bool smoothPromoted4x=fgLock&&smoothPromotable&&
+                    liveInterval>nominalPhaseInterval*7/4&&liveInterval<=nominalPhaseInterval*9/4;
+                const bool smoothPromoted3x=(smoothPromotable&&liveInterval<=nominalPhaseInterval*7/4)||smoothPromoted4x;
+                const unsigned smoothPromotedMult=smoothPromoted4x?4u:smoothPromoted3x?3u:0u;
+                const unsigned pairFgMultiplier=smoothPromoted3x?smoothPromotedMult:previewFgMultiplier;
                 lastNominalPhaseInterval100ns=nominalPhaseInterval;
                 if(isLiveStream&&!rereadCached){
                     const bool cadenceChanged=(dedupActive!=displayLockLastDedup)||(halfRate!=displayLockLastHalfRate)||
@@ -5088,6 +5096,14 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                 auto pairDelay=marginPair?
                     std::min(basePairDelay+smoothPhaseOffset,schedulerSafeCap)+pairExtra:
                     (fgSmoothSession?std::min(legacyPairDelay+smoothPhaseOffset,schedulerSafeCap):legacyPairDelay);
+                // perf/006 C8 light: one fixed delay for every pair (normal, 3- and 4-refresh), the
+                // fgSmooth cap of a nominal pair (2 periods minus 3-5 ms = 62.5 ms at 30 fps). A
+                // 4-refresh pair's first generated frame is then due one refresh after A is shown,
+                // ~12.5 ms after B arrives; the steady span keeps the display cadence even. The
+                // cap still bounds the LiveGpuScheduler (capacity 2) depth (#401).
+                const int64_t fgLockDelay=fgLock&&fgSmoothSession&&nominalPhaseInterval>0?
+                    nominalPhaseInterval*2-std::clamp(nominalPhaseInterval/8,int64_t(30000),int64_t(50000)):0;
+                if(fgLockDelay>0)pairDelay=fgLockDelay+pairExtra;
                 // Keep any phase above the new cap while it is slewing down.
                 const auto basePhaseLimit=std::min(slewCapturePhase?std::max(legacyPairDelay+baseCappedAllowance,basePairDelay):
                     legacyPairDelay+baseCappedAllowance,baseSafeCap);
@@ -5116,17 +5132,19 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                             if(previous->output.fgEvaluated){
                                 const double b=fgBudget.baseCost(start).value_or(0.0);
                                 if(previous->smoothPromoted3x&&!previous->output.fgReduced){
+                                    // Generated frames of a promoted pair: 2 (3X) or 3 (4X, perf/006).
+                                    const double promotedGenerated=double(std::max(3u,previous->smoothPromotedMult)-1u);
                                     if(previous->output.fgMixedFallback){
                                         const double singleHigh=vfgChosenFgMs>0.0?vfgChosenFgMs:std::max(0.0,fgBudget.predicted(start,false).value_or(b)-b);
                                         const double singleMed=vfgFastFgMs>0.0?vfgFastFgMs:singleHigh*0.35;
-                                        cost=b+singleHigh+singleMed;
+                                        cost=b+singleHigh+(promotedGenerated-1.0)*singleMed;
                                     }else if(previous->output.fgFast){
                                         const double singleFast=vfgFastFgMs>0.0?vfgFastFgMs:std::max(0.0,fgBudget.predicted(start,false).value_or(b)-b)*0.40;
-                                        cost=b+2.0*singleFast;
+                                        cost=b+promotedGenerated*singleFast;
                                     }else{
                                         const auto pred=fgBudget.predicted(start,previous->output.historyReset||previous->output.fgRecovery);
                                         const double singleFg=vfgChosenFgMs>0.0?vfgChosenFgMs:std::max(0.0,pred.value_or(b)-b);
-                                        cost=(pred||vfgChosenFgMs>0.0)?std::optional<double>{b+2.0*singleFg}:pred;
+                                        cost=(pred||vfgChosenFgMs>0.0)?std::optional<double>{b+promotedGenerated*singleFg}:pred;
                                     }
                                 }else if(previous->output.fgMixedFallback&&!previous->output.fgReduced&&vfgMixedFgMs>0.0){
                                     cost=b+vfgMixedFgMs;
@@ -5183,7 +5201,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                         // Allow enforceAdmissionFloor during warmingHistory too (bounded by phaseLimit)
                         // so a low learned phase cannot permanently reject history reseeds (#481),
                         // while keeping steady-state pairLatency.observe restricted to !warmingHistory.
-                        const bool adjustFloor=!smoothPromoted3x&&marginPair&&pairAnchoredLive&&!historyReset&&!held&&!stretchedHold&&!fgRejectionHold.held();
+                        // perf/006: the locked delay is not re-floored per pair (it would vary again).
+                        const bool adjustFloor=!fgLockDelay&&!smoothPromoted3x&&marginPair&&pairAnchoredLive&&!historyReset&&!held&&!stretchedHold&&!fgRejectionHold.held();
                         const bool observePhase=adjustFloor&&!warmingHistory;
                         const auto neededPhase=earliest-admissionAnchor+batch.b100ns-targetPts-pairExtra;
                         if(adjustFloor){
@@ -5192,7 +5211,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                             const auto floor2x=pairLatency.enforceAdmissionFloor(neededPhase-smoothPhaseOffset,limit2x,transient);
                             pairDelay=std::min(floor2x+smoothPhaseOffset,schedulerSafeCap)+pairExtra;
                             liveTimeline.resetPair(batch.identity.epoch,batch.b100ns,admissionAnchor,pairDelay);
-                        }else if(!smoothPromoted3x&&fgRejectionHold.held()&&marginPair&&pairAnchoredLive&&!historyReset&&!held&&!stretchedHold){
+                        }else if(!fgLockDelay&&!smoothPromoted3x&&fgRejectionHold.held()&&marginPair&&pairAnchoredLive&&!historyReset&&!held&&!stretchedHold){
                             // While held, evaluate resumption against the reachable phase ceiling
                             // without mutating pairLatency.selected_, preventing a 2X deadlock when
                             // the workload fits within phaseLimit but needs fgPhaseAllowance.
@@ -5239,7 +5258,11 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                         // the 2.2.2 rule.
                         const bool dryRun=!legacyRejectionHold&&marginPair&&fgRejectionHold.held()&&!historyReset;
                         const int64_t g1Deadline=smoothPromoted3x&&!warmingHistory?
-                            liveTimeline.deadline(pipeline::FrameBatch::interpolate(a,batch.b100ns,1,3)):0;
+                            liveTimeline.deadline(pipeline::FrameBatch::interpolate(a,batch.b100ns,1,pairFgMultiplier)):0;
+                        // Promoted pairs (3X, or 4X under perf/006): Gk costs base + k singles and
+                        // is due k/n of the span after A; costs and deadlines both grow linearly in
+                        // k, so checking G1 and the last generated frame covers the ones between.
+                        const double promotedSingles=double(std::max(2u,pairFgMultiplier)-1u);
                         const double liveIntervalMs=double(std::max<int64_t>(1,liveInterval))/10000.0;
                         const double budgetIntervalMs=smoothPromoted3x?liveIntervalMs:nomMs;
                         bool admitted=false;
@@ -5250,10 +5273,10 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                 }else{
                                     const double singleFg=vfgChosenFgMs>0.0?vfgChosenFgMs:std::max(0.0,fgBudget.predicted(now,false).value_or(base)-base);
                                     const double costG1Ms=std::max(0.0,captureQueuedGpuMs+base+singleFg-progress)+blit;
-                                    const double costG2Ms=std::max(0.0,captureQueuedGpuMs+base+2.0*singleFg-progress)+blit;
+                                    const double costG2Ms=std::max(0.0,captureQueuedGpuMs+base+promotedSingles*singleFg-progress)+blit;
                                     const bool g1Fits=double(g1Deadline-now)/10000.0+10.0>=costG1Ms;
                                     const bool g2Fits=double(deadline-now)/10000.0+10.0>=costG2Ms;
-                                    const bool smooth3xSustainable=(base+2.0*singleFg+blit)<=liveIntervalMs*1.04;
+                                    const bool smooth3xSustainable=(base+promotedSingles*singleFg+blit)<=liveIntervalMs*1.04;
                                     const bool smoothQueueOk=captureQueuedGpuMs<=liveIntervalMs*0.35;
                                     admitted=g1Fits&&g2Fits&&smooth3xSustainable&&smoothQueueOk;
                                 }
@@ -5298,7 +5321,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                             if(!admitted&&!held&&!historyReset&&!stretchedHold){
                                 const double chosenEst=std::max(0.0,fgBudget.predicted(now,false).value_or(base)-base);
                                 const double fastSingleEst=vfgFastFgMs>0?vfgFastFgMs:chosenEst*0.40;
-                                const double fastModelEst=smoothPromoted3x?(fastSingleEst*2.0):fastSingleEst;
+                                const double fastModelEst=smoothPromoted3x?(fastSingleEst*promotedSingles):fastSingleEst;
                                 const bool fastFitsG1=!smoothPromoted3x||(double(g1Deadline-now)/10000.0+10.0>=std::max(0.0,captureQueuedGpuMs+base+fastSingleEst-progress)+blit);
                                 const bool fastFitsDeadline=fastFitsG1&&double(deadline-now)/10000+10>=std::max(0.0,captureQueuedGpuMs+base+fastModelEst-progress)+blit;
                                 const bool fastSustainable=(base+fastModelEst+blit)<=budgetIntervalMs*1.04;
@@ -5833,14 +5856,14 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                 frameFlow->update([&](auto& m){m.latest.frame=out.batch.identity;m.latest.batchId=out.batch.batchId;m.latest.readyFence=std::max(out.videoFenceValue,out.genFenceValue);m.counters.sourceAccepted+=!rereadCached;++m.counters.realSubmitted;m.counters.previewSkippedBeforeGraph+=previewSkippedSinceSubmit;m.counters.fgCandidate+=out.fgCandidates;m.counters.fgEvaluated+=out.fgEvaluated;m.counters.fgSkippedForReset+=out.fgSkippedForReset;m.counters.fgSkippedBeforeEval+=out.fgSkippedBeforeEval;m.counters.fgReduced+=uint64_t(out.fgReduced);if(!smoothFallback2x&&((out.fgSkippedBeforeEval&&!excusedCaptureSkip)||out.fgBudgetSeed||out.fgFastForBudget))m.lastFgRejected100ns=host100ns();if(!out.hasGenerated)m.counters.fgWarmup+=out.fgEvaluated;});
                 if(fgSmoothSession){
                     if(smoothPromoted3x){
-                        if(out.fgEvaluated==2u)++fgSmoothPromoted3x;
+                        if(out.fgEvaluated==smoothPromotedMult-1u)++(smoothPromotedMult==4u?fgSmoothPromoted4x:fgSmoothPromoted3x);
                         else if(out.fgReduced||out.fgEvaluated==1u)++fgSmoothFallback2x;
                     }
                     const auto smoothNow=host100ns();
                     if(smoothNow>=nextFgSmoothLog){
                         nextFgSmoothLog=smoothNow+100000000;
-                        veyra::log::info("fg-smooth",std::format("promoted3x={} fallback2x={} phaseOffsetMs={:.2f} safeCapMs={:.2f}",
-                            fgSmoothPromoted3x,fgSmoothFallback2x,double(smoothPhaseOffset)/10000.0,double(schedulerSafeCap)/10000.0));
+                        veyra::log::info("fg-smooth",std::format("promoted3x={} promoted4x={} fallback2x={} phaseOffsetMs={:.2f} safeCapMs={:.2f} lockDelayMs={:.2f}",
+                            fgSmoothPromoted3x,fgSmoothPromoted4x,fgSmoothFallback2x,double(smoothPhaseOffset)/10000.0,double(schedulerSafeCap)/10000.0,double(fgLockDelay)/10000.0));
                     }
                 }
                 if(options.fg&&out.fgCandidates>0){
@@ -5983,6 +6006,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                     watch->nominalInterval=nominalPhaseInterval;
                     watch->stretchedPair=stretchedPair;
                     watch->smoothPromoted3x=smoothPromoted3x;
+                    watch->smoothPromotedMult=smoothPromotedMult;
                     watch->fgSkipExcused=capturePairSkipExcused;
                     // Readiness is already late by contentLag on the beat itself.
                     // Train for that late pair even when the current B arrived on time.
@@ -6196,7 +6220,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                 const auto vrr=presenter->displayVrr();
                                 const int64_t rawPairSpan=(batch.batch.a100ns>=0&&batch.batch.b100ns>batch.batch.a100ns&&
                                     batch.batch.b100ns-batch.batch.a100ns<10000000)?(batch.batch.b100ns-batch.batch.a100ns):0;
-                                const bool smooth3xBatch=watch->smoothPromoted3x&&batch.batch.count==3u&&rawPairSpan>0;
+                                // A promoted batch (3 frames, or 4 under perf/006) steps one refresh per frame over its real span.
+                                const bool smooth3xBatch=watch->smoothPromoted3x&&batch.batch.count==std::max(3u,watch->smoothPromotedMult)&&rawPairSpan>0;
                                 const double lockSourceIntervalMs=smooth3xBatch?(double(rawPairSpan)/10000.0):sourceIntervalMs;
                                 const unsigned lockCadenceBatchCount=smooth3xBatch?2u:batch.batch.count;
                                 DisplayLockedPacing::EligibilityInput lockIn;

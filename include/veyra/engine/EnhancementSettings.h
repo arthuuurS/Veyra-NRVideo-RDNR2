@@ -6,6 +6,7 @@
 #include <cmath>
 #include <array>
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 #include <string_view>
 #include <optional>
@@ -1017,11 +1018,23 @@ struct EnhancementSettings {
         return {};
     }
 };
+// Lab experiment perf/006 "C8 light" (perf-lab docs/11 §5.2), off unless VEYRA_TEST_FG_LOCK
+// is set: with fgSmooth, every pair keeps one fixed presentation delay (the fgSmooth safe cap)
+// and pairs stretched to 4 refreshes are promoted to 4X, so the graph allocates 4.
+inline bool fgLockRequested() noexcept {
+    static const bool on = [] {
+        char* value = nullptr; size_t size = 0;
+        const bool set = _dupenv_s(&value, &size, "VEYRA_TEST_FG_LOCK") == 0 && value != nullptr;
+        std::free(value);
+        return set;
+    }();
+    return on;
+}
 inline unsigned effectiveFgGraphMultiplier(const EnhancementSettings& s, bool isImage, bool liveStream) noexcept {
     if (s.multiplier <= 1u) return 1u;
     if (!isImage && liveStream && s.frameGenerationBackend == FrameGenerationBackend::Vfg &&
         s.multiplier == 2u && s.fgSmooth && s.content == ContentRate::Capture60To30) {
-        return 3u;
+        return fgLockRequested() ? 4u : 3u;
     }
     return s.multiplier;
 }
