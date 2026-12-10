@@ -166,6 +166,13 @@ jobs:
         run: |
           $tests = 'veyra_live_timing_tests', 'veyra_effect_chain_tests', 'veyra_vfg_settings_tests'
           cmake --build C:\b --parallel 2 --target @tests
+          # Lab tools for N0 replay and capture-card checks on the user's PC (no GPU here).
+          cmake --build C:\b --parallel 2 --target veyra_presentation_pacing_tests
+          $PSNativeCommandUseErrorActionPreference = $false
+          cl /nologo /O2 /EHsc /std:c++20 /utf-8 /Fe:C:\b\dshow_latency_probe.exe /Fo:C:\b\ scripts\acceptance\dshow-latency-probe.cpp
+          if ($LASTEXITCODE -ne 0) { Write-Host "::warning title=lab-tools::dshow_latency_probe did not compile (exit $LASTEXITCODE); package continues without it" }
+          else { Write-Host "::notice title=lab-tools::dshow_latency_probe.exe built" }
+          $PSNativeCommandUseErrorActionPreference = $true
           $PSNativeCommandUseErrorActionPreference = $false
           $failed = @()
           foreach ($t in $tests) {
@@ -190,6 +197,13 @@ jobs:
           $stage = "C:\out\$name"
           New-Item -ItemType Directory -Force $stage, "$stage\qml", "$stage\licenses" | Out-Null
           Copy-Item C:\b\veyra_qml_ui.exe $stage
+          # Lab tools (RDNA2 fork): replay-as-card pacing harness and DirectShow latency probe, beside the
+          # app so they find its shaders and DLLs. GPU runtimes (runtime\amd-vfg) come from the official package.
+          foreach ($t in 'veyra_presentation_pacing_tests.exe', 'dshow_latency_probe.exe') {
+            $f = Get-ChildItem C:\b -Recurse -Filter $t | Select-Object -First 1
+            if ($f) { Copy-Item $f.FullName $stage; Write-Host "::notice title=lab-tools::$t staged" }
+            elseif ($t -eq 'veyra_presentation_pacing_tests.exe') { throw "lab tool missing: $t" }
+          }
           Copy-Item C:\b\qml\Veyra "$stage\qml\Veyra" -Recurse
           $shaderRoot = (Resolve-Path C:\b\shaders).Path
           Get-ChildItem $shaderRoot -Recurse -Filter *.dxil | ForEach-Object {
