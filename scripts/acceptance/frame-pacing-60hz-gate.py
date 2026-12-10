@@ -783,6 +783,14 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="VFG quality of the replay scenario (replay-vfg-<quality>; default: high)",
     )
     p.add_argument(
+        "--vblank-align",
+        type=int,
+        default=None,
+        metavar="PCT",
+        help="Lab experiment perf/005: keep the B deadline at PCT %% of a refresh after vblank "
+        "(VEYRA_TEST_VBLANK_ALIGN, Automatic sync on a fixed refresh only; off by default)",
+    )
+    p.add_argument(
         "--trace",
         action="store_true",
         help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
@@ -876,6 +884,8 @@ def main(argv: list[str] | None = None) -> int:
         if args.fg_smooth:
             # 补帧丝滑: the harness forces 60->30 smart compat with it (PresentationPacingTests.cpp).
             env["VEYRA_TEST_PACING_FG_SMOOTH"] = "1"
+        if args.vblank_align is not None:
+            env["VEYRA_TEST_VBLANK_ALIGN"] = str(args.vblank_align)
         if args.trace:
             # PrivateFrameTrace.cpp: absolute path that must not exist yet; recording
             # starts at the first frame event and lasts VEYRA_PRIVATE_FRAME_TRACE_MS

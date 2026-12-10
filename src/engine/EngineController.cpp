@@ -2189,6 +2189,7 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
             LiveContentLagReserve contentLagReserve;
             int64_t lastContentLagReserve100ns=0;
             int64_t vblankNudge100ns=0;
+            uint64_t vblankAlignMoves=0;int64_t nextVblankAlignLog=0; // lab perf/005, VEYRA_TEST_VBLANK_ALIGN
             // Last capture pair's phase interval, for the early-ingest gate below.
             int64_t lastNominalPhaseInterval100ns=0;
             int64_t fullTierCooldownUntil=0;
@@ -5931,7 +5932,41 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                         // Smooth VBlank safe-window phase nudge under fixed-refresh VSync:
                         // slews +/-0.2 ms/frame (max +2.2 ms) when B's deadline sits inside
                         // the 1.8 ms latch danger zone before VBlank, preventing periodic drops.
-                        if(!fgHeld&&options.fg&&!presentSinkFrameGeneration(options.settings.frameGenerationBackend)&&
+                        // Lab experiment perf/005 (off unless VEYRA_TEST_VBLANK_ALIGN=<percent>): with
+                        // Automatic sync on a fixed refresh (the DisplayLockedPacing scope), the B
+                        // deadline's phase in the refresh is set by the session's arrival phase and
+                        // stays wherever it starts. RX 6700 XT replay traces (perf-lab iter 034): when
+                        // it lands 0.55-0.88 of a refresh after vblank, 2-7 ms before the next one,
+                        // a slightly late generated frame misses its vblank and DisplayLockedPacing
+                        // drops it (TooLate): 32-109 drops per 20 s against 6-41 elsewhere. Delay-only:
+                        // when the phase leaves [target-0.20, target+0.30] the nudge grows until it
+                        // sits at the target, kept below one refresh (the phase is the same mod 1).
+                        static const int vblankAlignPct=[]{
+                            wchar_t value[16]{};const auto n=GetEnvironmentVariableW(L"VEYRA_TEST_VBLANK_ALIGN",value,16);
+                            return n>0&&n<16?std::clamp(_wtoi(value),0,95):-1;}();
+                        if(vblankAlignPct>=0&&!fgHeld&&options.fg&&!presentSinkFrameGeneration(options.settings.frameGenerationBackend)&&
+                           presentationEffective.display==DisplaySync::Automatic&&!presenter->vrrSync()){
+                            const auto grid=presenter->refreshGrid();
+                            const auto nowVb=host100ns();
+                            if(grid.measured&&grid.period100ns>40000&&grid.lastVblank100ns>0&&nowVb-grid.lastVblank100ns<10000000){
+                                const double period=grid.period100ns;
+                                const double bDue=double(smoothedAnchor+pairDelay+vblankNudge100ns);
+                                const double phase=std::fmod(std::fmod(bDue-double(grid.lastVblank100ns),period)+period,period)/period;
+                                const double target=double(vblankAlignPct)/100.0;
+                                if(phase<target-0.20||phase>target+0.30){
+                                    double shift=target-phase;if(shift<0.0)shift+=1.0;
+                                    vblankNudge100ns+=int64_t(std::llround(shift*period));
+                                    const auto whole=int64_t(std::llround(period));
+                                    if(vblankNudge100ns>=whole)vblankNudge100ns%=whole;
+                                    ++vblankAlignMoves;
+                                }
+                                if(nowVb>=nextVblankAlignLog){
+                                    nextVblankAlignLog=nowVb+50000000;
+                                    veyra::log::info("vblank-align",std::format("revision={} targetPct={} phase={:.2f} nudgeMs={:.3f} moves={} periodMs={:.3f} (lab perf/005: B deadline phase after the last vblank, before this pair's nudge update)",
+                                        options.settings.revision,vblankAlignPct,phase,double(vblankNudge100ns)/10000,vblankAlignMoves,period/10000));
+                                }
+                            }
+                        }else if(!fgHeld&&options.fg&&!presentSinkFrameGeneration(options.settings.frameGenerationBackend)&&
                            presentationEffective.display==DisplaySync::Vsync&&!presenter->vrrSync()&&smoothLatency){
                             const auto grid=presenter->refreshGrid();
                             const auto nowVb=host100ns();
