@@ -777,6 +777,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="Frame-generation multiplier passed to the harness (1 = no interpolation; default: 2)",
     )
     p.add_argument(
+        "--quality",
+        default="high",
+        choices=("low", "medium", "high"),
+        help="VFG quality of the replay scenario (replay-vfg-<quality>; default: high)",
+    )
+    p.add_argument(
         "--trace",
         action="store_true",
         help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
@@ -896,7 +902,7 @@ def main(argv: list[str] | None = None) -> int:
             "2",
             str(args.multiplier),
             str(args.seconds),
-            "replay-vfg-high",
+            f"replay-vfg-{args.quality}",
         ]
         (out_dir / "command.txt").write_text(
             " ".join(cmd)
