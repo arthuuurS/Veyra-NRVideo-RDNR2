@@ -1,4 +1,5 @@
 name: Windows build (reproducible)
+# lab: baseline CI run of the unmodified 2.2.5 sources on the RDNA2 fork (trigger only).
 
 # Builds veyra_qml_ui.exe and the virtual camera on a clean GitHub-hosted
 # runner. Every dependency is fetched from its upstream source at a pinned
