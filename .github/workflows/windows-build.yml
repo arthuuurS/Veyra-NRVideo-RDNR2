@@ -144,6 +144,23 @@ jobs:
           python -m pip install --no-deps --only-binary=:all: --target C:\cuda-hdr nvidia-cuda-runtime-cu12==12.8.90
           if (-not (Test-Path C:\cuda-hdr\nvidia\cuda_runtime\include\cuda.h)) { throw 'cuda.h missing' }
 
+      - name: Stage ONNX Runtime DirectML and DirectML headers (AMD VFG DirectML, RIFE)
+        run: |
+          # lab (RDNA2 fork): headers only, from the official NuGet packages named in docs/RIFE_DIRECTML.md
+          # (same versions as the official 2.2.5 AMD runtime DLLs). Without them CMake compiles AMD VFG
+          # DirectML out and the replay harness falls back to multiplier 1 on AMD GPUs.
+          $pkgs = @(
+            @{ id = 'microsoft.ml.onnxruntime.directml'; ver = '1.24.4'; dest = 'deps/ort-dml/ort'; check = 'build/native/include/dml_provider_factory.h' },
+            @{ id = 'microsoft.ai.directml'; ver = '1.15.4'; dest = 'deps/ort-dml/dml'; check = 'include/DirectML.h' }
+          )
+          foreach ($p in $pkgs) {
+            $nupkg = "C:\nuget-$($p.id).$($p.ver).zip"
+            Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/$($p.id)/$($p.ver)/$($p.id).$($p.ver).nupkg" -OutFile $nupkg
+            Write-Host "$($p.id) $($p.ver) sha256=$((Get-FileHash $nupkg -Algorithm SHA256).Hash)"
+            Expand-Archive $nupkg -DestinationPath $p.dest -Force
+            if (-not (Test-Path (Join-Path $p.dest $p.check))) { throw "$($p.id): $($p.check) missing" }
+          }
+
       - name: Configure (preset x64-release)
         run: |
           cmake --preset x64-release -B C:\b `

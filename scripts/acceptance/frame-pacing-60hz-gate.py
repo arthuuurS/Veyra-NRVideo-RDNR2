@@ -770,6 +770,19 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         help="VEYRA_TEST_VIRTUAL_REFRESH_PHASE_MS in virtual-60hz mode (default: 0.0)",
     )
     p.add_argument(
+        "--multiplier",
+        type=int,
+        default=2,
+        choices=(1, 2, 3, 4),
+        help="Frame-generation multiplier passed to the harness (1 = no interpolation; default: 2)",
+    )
+    p.add_argument(
+        "--trace",
+        action="store_true",
+        help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
+        "VEYRA_PRIVATE_FRAME_TRACE_FILE, for veyra_frame_analyzer (arrival/present timestamps)",
+    )
+    p.add_argument(
         "--analyze-only",
         action="store_true",
         help="Skip running --exe and re-evaluate existing scanout.csv + engine.log inside --out",
@@ -857,6 +870,16 @@ def main(argv: list[str] | None = None) -> int:
         if args.fg_smooth:
             # 补帧丝滑: the harness forces 60->30 smart compat with it (PresentationPacingTests.cpp).
             env["VEYRA_TEST_PACING_FG_SMOOTH"] = "1"
+        if args.trace:
+            # PrivateFrameTrace.cpp: absolute path that must not exist yet; recording
+            # starts at the first frame event and lasts VEYRA_PRIVATE_FRAME_TRACE_MS
+            # (250..120000), published as trace.csv at the deadline or at exit.
+            trace_csv = (out_dir / "raw" / "trace.csv").resolve()
+            for stale in (trace_csv, trace_csv.with_name("trace.csv.partial")):
+                if stale.exists():
+                    stale.unlink()
+            env["VEYRA_PRIVATE_FRAME_TRACE_FILE"] = str(trace_csv)
+            env["VEYRA_PRIVATE_FRAME_TRACE_MS"] = str(min(120000, args.seconds * 1000))
         if args.mode == "virtual-60hz":
             env["VEYRA_TEST_VIRTUAL_REFRESH_HZ"] = "60"
             env["VEYRA_TEST_VIRTUAL_REFRESH_PHASE_MS"] = f"{args.virtual_phase_ms:.3f}"
@@ -864,14 +887,14 @@ def main(argv: list[str] | None = None) -> int:
             # driver-enabled G-SYNC mode.
             env["VEYRA_TEST_VRR_LEVEL"] = "1"
 
-        # Args: media, evidence_dir, mode(-1=off), display(2=Automatic), multiplier(2), seconds, scenario
+        # Args: media, evidence_dir, mode(-1=off), display(2=Automatic), multiplier, seconds, scenario
         cmd = [
             str(exe_path),
             str(clip_path),
             str(out_dir),
             "-1",
             "2",
-            "2",
+            str(args.multiplier),
             str(args.seconds),
             "replay-vfg-high",
         ]
