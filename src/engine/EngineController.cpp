@@ -2189,7 +2189,8 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
             LiveContentLagReserve contentLagReserve;
             int64_t lastContentLagReserve100ns=0;
             int64_t vblankNudge100ns=0;
-            uint64_t vblankAlignMoves=0;int64_t nextVblankAlignLog=0; // lab perf/005, VEYRA_TEST_VBLANK_ALIGN
+            uint64_t vblankAlignMoves=0,vblankAlignPairs=0;int64_t nextVblankAlignLog=0,vblankAlignHoldUntil=0; // lab perf/005, VEYRA_TEST_VBLANK_ALIGN
+            double vblankAlignC=0.0,vblankAlignS=0.0;
             // Last capture pair's phase interval, for the early-ingest gate below.
             int64_t lastNominalPhaseInterval100ns=0;
             int64_t fullTierCooldownUntil=0;
@@ -5953,17 +5954,30 @@ void EngineController::run(HWND window,std::wstring path,PlayerOptions options,s
                                 const double bDue=double(smoothedAnchor+pairDelay+vblankNudge100ns);
                                 const double phase=std::fmod(std::fmod(bDue-double(grid.lastVblank100ns),period)+period,period)/period;
                                 const double target=double(vblankAlignPct)/100.0;
-                                if(phase<target-0.20||phase>target+0.30){
-                                    double shift=target-phase;if(shift<0.0)shift+=1.0;
+                                // Single pairs scatter by a few ms (adaptive pair delay, margins):
+                                // moving on each one jumped the deadline 65 times in 10 s (first PC
+                                // check). Decide on the circular mean of the recent phases instead,
+                                // at most one move per 2 s, and only when that mean is well defined.
+                                constexpr double kTau=6.283185307179586;
+                                vblankAlignC=0.9*vblankAlignC+0.1*std::cos(kTau*phase);
+                                vblankAlignS=0.9*vblankAlignS+0.1*std::sin(kTau*phase);
+                                ++vblankAlignPairs;
+                                const double strength=std::hypot(vblankAlignC,vblankAlignS);
+                                double mean=std::atan2(vblankAlignS,vblankAlignC)/kTau;if(mean<0.0)mean+=1.0;
+                                if(vblankAlignPairs>=20&&nowVb>=vblankAlignHoldUntil&&strength>=0.5&&(mean<target-0.20||mean>target+0.30)){
+                                    double shift=target-mean;if(shift<0.0)shift+=1.0;
                                     vblankNudge100ns+=int64_t(std::llround(shift*period));
                                     const auto whole=int64_t(std::llround(period));
                                     if(vblankNudge100ns>=whole)vblankNudge100ns%=whole;
+                                    // The recent phases move with the nudge: rotate the mean onto the target.
+                                    vblankAlignC=strength*std::cos(kTau*target);vblankAlignS=strength*std::sin(kTau*target);
+                                    vblankAlignHoldUntil=nowVb+20000000;
                                     ++vblankAlignMoves;
                                 }
                                 if(nowVb>=nextVblankAlignLog){
                                     nextVblankAlignLog=nowVb+50000000;
-                                    veyra::log::info("vblank-align",std::format("revision={} targetPct={} phase={:.2f} nudgeMs={:.3f} moves={} periodMs={:.3f} (lab perf/005: B deadline phase after the last vblank, before this pair's nudge update)",
-                                        options.settings.revision,vblankAlignPct,phase,double(vblankNudge100ns)/10000,vblankAlignMoves,period/10000));
+                                    veyra::log::info("vblank-align",std::format("revision={} targetPct={} phase={:.2f} meanPhase={:.2f} strength={:.2f} nudgeMs={:.3f} moves={} periodMs={:.3f} (lab perf/005: B deadline phase after the last vblank; mean = circular EMA, decides the moves)",
+                                        options.settings.revision,vblankAlignPct,phase,mean,strength,double(vblankNudge100ns)/10000,vblankAlignMoves,period/10000));
                                 }
                             }
                         }else if(!fgHeld&&options.fg&&!presentSinkFrameGeneration(options.settings.frameGenerationBackend)&&
