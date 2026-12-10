@@ -1,5 +1,6 @@
 name: Windows build (reproducible)
 # lab (RDNA2 fork): builds and runs GPU-free unit tests (live timing, effect chain, VFG settings) and reports them as annotations.
+# lab build trigger: perf/002-hdr-probe-uav (HDR coverage probe root signature fix, unmeasured).
 
 # Builds veyra_qml_ui.exe and the virtual camera on a clean GitHub-hosted
 # runner. Every dependency is fetched from its upstream source at a pinned
