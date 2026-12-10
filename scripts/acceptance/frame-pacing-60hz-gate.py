@@ -789,6 +789,12 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "and 4-refresh pairs promoted to 4X (VEYRA_TEST_FG_LOCK)",
     )
     p.add_argument(
+        "--replay-callback-stamp",
+        action="store_true",
+        help="Lab perf/006: replay-as-card stamps the simulated callback time, like a real "
+        "card, instead of the time the engine reads the frame (VEYRA_TEST_REPLAY_CALLBACK_STAMP)",
+    )
+    p.add_argument(
         "--trace",
         action="store_true",
         help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
@@ -884,6 +890,8 @@ def main(argv: list[str] | None = None) -> int:
             env["VEYRA_TEST_PACING_FG_SMOOTH"] = "1"
         if args.fg_lock:
             env["VEYRA_TEST_FG_LOCK"] = "1"
+        if args.replay_callback_stamp:
+            env["VEYRA_TEST_REPLAY_CALLBACK_STAMP"] = "1"
         if args.trace:
             # PrivateFrameTrace.cpp: absolute path that must not exist yet; recording
             # starts at the first frame event and lasts VEYRA_PRIVATE_FRAME_TRACE_MS
