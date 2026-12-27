@@ -795,6 +795,13 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
         "card, instead of the time the engine reads the frame (VEYRA_TEST_REPLAY_CALLBACK_STAMP)",
     )
     p.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        metavar="KEY=VALUE",
+        help="Lab: extra environment variable for the harness (repeatable)",
+    )
+    p.add_argument(
         "--trace",
         action="store_true",
         help="Also write the per-frame trace (veyra-frame-trace/1) to <out>/raw/trace.csv via "
@@ -892,6 +899,9 @@ def main(argv: list[str] | None = None) -> int:
             env["VEYRA_TEST_FG_LOCK"] = "1"
         if args.replay_callback_stamp:
             env["VEYRA_TEST_REPLAY_CALLBACK_STAMP"] = "1"
+        for item in args.env:
+            key, _, value = item.partition("=")
+            env[key] = value
         if args.trace:
             # PrivateFrameTrace.cpp: absolute path that must not exist yet; recording
             # starts at the first frame event and lasts VEYRA_PRIVATE_FRAME_TRACE_MS
