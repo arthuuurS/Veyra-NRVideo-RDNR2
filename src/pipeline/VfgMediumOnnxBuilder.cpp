@@ -625,7 +625,7 @@ FgxFlowGeometry computeFgxMediumGeometry(uint32_t srcW, uint32_t srcH, uint32_t 
     FgxFlowGeometry g{};
     g.srcW = srcW;
     g.srcH = srcH;
-    const uint32_t target = (flowResolution == 540u || flowResolution == 720u ||
+    const uint32_t target = (flowResolution == 384u || flowResolution == 448u || flowResolution == 480u || flowResolution == 540u || flowResolution == 720u ||
                              flowResolution == 864u || flowResolution == 1080u)
         ? flowResolution : 540u;
 

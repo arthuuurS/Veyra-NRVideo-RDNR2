@@ -146,6 +146,7 @@ int wmain(int argc,wchar_t** argv){
         }
         effects.pacingRepair=envText(L"VEYRA_TEST_PACING_REPAIR")==L"1";
         if(const auto tier=envText(L"VEYRA_TEST_PACING_VFG_QUALITY");!tier.empty())effects.vfgQuality=unsigned(std::clamp(_wtoi(tier.c_str()),0,2));
+        if(const auto flow=envText(L"VEYRA_TEST_PACING_VFG_FLOW");!flow.empty())effects.vfgFlowResolution=unsigned(_wtoi(flow.c_str()));
         if(const auto perfOpt=envText(L"VEYRA_TEST_PACING_VFG_PERF_OPT");!perfOpt.empty())effects.vfgPerfOptimized=(perfOpt!=L"0");
         auto options=PlayerOptions::from(effects);options.captureReplayForTest=scenario==L"replay"||replayVfg||replayRife;
         options.softwareDecode=envText(L"VEYRA_TEST_PACING_SOFTWARE_DECODE")==L"1";

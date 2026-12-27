@@ -408,7 +408,7 @@ bool QmlPlayerBridge::setPreference(const QString& key, const QVariant& value) {
         {"fullscreenFrameStatsCorner", {0, 3}},
         // Instant replay (#103): seconds the buffer keeps.
         {"replaySeconds", {15, 600}},
-        {"vfgFlowResolution", {540, 1080}},
+        {"vfgFlowResolution", {384, 1080}},
         {"vfgHighFlowResolution", {384, 540}},
         {"vsrStrength", {0, 100}},
         {"nisSharpness", {0, 100}}};

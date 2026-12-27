@@ -2010,6 +2010,9 @@ VPage {
                         objectName: "node-vfg-flow-resolution"
                         options: [
                             {id:"540", label:qsTr("540p（默认）")},
+                            {id:"480", label:"480p (Lab)"},
+                            {id:"448", label:"448p (Lab)"},
+                            {id:"384", label:"384p (Lab)"},
                             {id:"720", label:qsTr("720p（高清节能）")},
                             {id:"864", label:qsTr("864p（推荐甜点）")},
                             {id:"1080", label:qsTr("1080p（极致清晰）")}
